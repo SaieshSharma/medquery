@@ -58,6 +58,29 @@ class QdrantVectorStore:
             limit=limit,
         ).points
 
+    def scroll_payloads(self, batch_size: int = 256) -> list[dict[str, Any]]:
+        payloads: list[dict[str, Any]] = []
+        offset = None
+
+        while True:
+            records, offset = self.client.scroll(
+                collection_name=self.collection_name,
+                limit=batch_size,
+                offset=offset,
+                with_payload=True,
+                with_vectors=False,
+            )
+            payloads.extend(
+                record.payload
+                for record in records
+                if record.payload is not None
+            )
+
+            if offset is None:
+                break
+
+        return payloads
+
     def upsert_batch(
     self,
     points: list[tuple[str, list[float], dict[str, Any]]],

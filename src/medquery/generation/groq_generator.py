@@ -23,15 +23,16 @@ Rules:
 2. If the context is insufficient to answer the question, clearly say so.
 3. Give a concise and understandable answer.
 4. Do not present unsupported medical advice as fact.
-5. When making a factual claim supported by the context, place the
+5. Keep one factual claim per sentence.
+6. Cite every factual sentence supported by the context, placing the
    citation immediately after the claim.
-6. Citations MUST use exactly this format:
+7. Citations MUST use exactly this format:
    [1]
    [2]
    [3]
-7. NEVER use Unicode citation brackets such as 【1】.
-8. Only use citation numbers that actually exist in the provided context.
-9. Do not put all citations together at the end of the answer.
+8. NEVER use Unicode citation brackets such as 【1】.
+9. Only use citation numbers that actually exist in the provided context.
+10. Do not put all citations together at the end of the answer.
 """.strip()
 
         user_prompt = f"""

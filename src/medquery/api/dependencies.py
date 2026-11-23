@@ -1,5 +1,6 @@
 from medquery.config.settings import settings
 from medquery.embeddings.model import EmbeddingModel
+from medquery.generation.citation_entailment import CitationEntailmentVerifier
 from medquery.generation.groq_generator import GroqGenerator
 from medquery.guardrails.relevance import RelevanceGuardrail
 from medquery.pipeline.rag_pipeline import RAGPipeline
@@ -39,4 +40,7 @@ def create_rag_pipeline() -> RAGPipeline:
         reranker=reranker,
         generator=generator,
         relevance_guardrail=relevance_guardrail,
+        citation_verifier=CitationEntailmentVerifier(
+            settings.citation_verifier_model,
+        ),
     )

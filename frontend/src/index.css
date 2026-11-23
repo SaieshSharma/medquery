@@ -371,6 +371,19 @@ footer {
   font-size: 12px;
 }
 
+.data-notice {
+  max-width: 680px;
+  margin: 0 auto 24px;
+  color: #8a9a98;
+  font-size: 11px;
+  line-height: 1.6;
+  text-align: center;
+}
+
+.data-notice a {
+  color: inherit;
+}
+
 @media (max-width: 700px) {
   .header {
     margin-bottom: 50px;

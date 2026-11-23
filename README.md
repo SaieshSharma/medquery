@@ -99,7 +99,8 @@ The system also includes:
 - Qdrant
 
 ### Dataset
-- MedQuAD (The current MVP uses usable question-answer pairs from MedQuAD)
+- MedQuAD question-answer pairs
+- PubMed abstracts (optional, manually ingested)
 
 ---
 
@@ -130,11 +131,12 @@ medquery/
 │   ├── batch_qdrant_demo.py
 │   ├── retrieval_demo.py
 │   ├── reranker_demo.py
-│   ├── ingest_medquad.py
+│   ├── ingest_pubmed.py
 │   ├── groq_demo.py
 │   ├── rag_demo.py
 │   ├── guardrail_demo.py
-│   └── evaluate_guardrail.py
+│   ├── evaluate_guardrail.py
+│   └── evaluate_rag.py
 │
 ├── src/
 │   └── medquery/
@@ -287,7 +289,7 @@ healthz check passed
 Before using the RAG pipeline on a fresh machine, the MedQuAD documents must be embedded and stored in Qdrant:
 
 ```bash
-uv run python scripts/ingest_medquad.py
+uv run python -m medquery.ingestion.ingest_medquad
 ```
 
 **Ingestion flow:**
@@ -317,7 +319,25 @@ Configuration details:
 
 *The ingestion process may take some time because the embedding model needs to process the dataset. After ingestion, Qdrant contains the MedQuAD vectors and source metadata.*
 
-### 7. Start the Backend
+### 7. Add PubMed Abstracts (Optional, Manual)
+
+PubMed records can be added to the same Qdrant collection without replacing MedQuAD. Replace the `NCBI_EMAIL` placeholder in `.env` with a valid contact email, then run a focused search from the project root:
+
+```bash
+uv run python scripts/ingest_pubmed.py --query "diabetes AND treatment" --max-results 100
+```
+
+The script fetches PubMed abstracts through NCBI E-utilities, skips records without abstracts, and indexes the title, abstract, PMID, publication details, and PubMed link. Re-running the same query is safe because each PMID uses a stable Qdrant point ID. `--max-results` defaults to 100 and is limited to 10,000 per run. To use a different search or result count:
+
+```bash
+uv run python scripts/ingest_pubmed.py --query "hypertension AND clinical trial" --max-results 250
+```
+
+Restart the backend after ingestion so its in-memory BM25 index includes the new abstracts.
+
+The script identifies itself and includes the configured email in requests, and keeps requests below NCBI's rate limit. Abstract text may have publisher copyright restrictions; review the article's terms before redistributing it. PubMed inclusion does not imply NLM or NCBI endorsement, and NLM does not evaluate the quality of every article. See the [PubMed disclaimer](https://pubmed.ncbi.nlm.nih.gov/disclaimer/) and [NCBI E-utilities usage guidance](https://www.ncbi.nlm.nih.gov/books/NBK25499/).
+
+### 8. Start the Backend
 
 Open a terminal in the project root and run:
 
@@ -334,7 +354,7 @@ Check the health status at `http://127.0.0.1:8001/health`:
 }
 ```
 
-### 8. Test the API
+### 9. Test the API
 
 FastAPI provides interactive API documentation at:
 ```text
@@ -368,7 +388,7 @@ Find the `POST /query` endpoint.
 }
 ```
 
-### 9. Start the Frontend
+### 10. Start the Frontend
 
 Open a second terminal:
 
@@ -380,7 +400,7 @@ npm run dev
 
 The frontend will normally be available at `http://localhost:5173`. Open that address in your browser.
 
-### 10. Run the Complete Application
+### 11. Run the Complete Application
 
 To run the whole system locally, keep these three processes running:
 
@@ -428,7 +448,7 @@ The system responds that it does not have enough relevant medical information ra
 When a user submits a question:
 
 1. **Query embedding:** The question is converted into a vector using `all-MiniLM-L6-v2`.
-2. **Dense retrieval:** The query vector is sent to Qdrant, retrieving the top $K = 10$ most semantically similar medical passages.
+2. **Hybrid retrieval:** Qdrant returns dense semantic matches, while a BM25 index over the stored text payloads finds exact keyword matches. The candidate rankings are combined with reciprocal rank fusion.
 3. **Relevance guardrail:** The retrieved scores are checked. If the evidence is insufficient:
    ```text
    Retrieve ──► Insufficient evidence ──► Abstain
@@ -436,7 +456,9 @@ When a user submits a question:
    The LLM is not called.
 4. **Cross-encoder reranking:** If sufficient evidence is found, retrieved candidates are reranked using `cross-encoder/ms-marco-MiniLM-L-6-v2` for more precise ordering.
 5. **Generation:** Top retrieved passages are provided as context to the Groq LLM with instructions to answer strictly using the retrieved evidence.
-6. **Citation validation:** The generated answer is checked for citation IDs (e.g., `Frequent urination can be a symptom of diabetes. [1]`). The system verifies that citation `[1]` corresponds to an actual retrieved source.
+6. **Citation validation:** The generated answer is checked for valid citation IDs and each cited claim is compared with its source passage using a local natural language inference model. If a claim has no citation or the source does not entail it, the system abstains.
+
+The citation verifier uses `cross-encoder/nli-deberta-v3-small`. It downloads from Hugging Face on the first answer requiring verification, then is cached locally. Set `CITATION_VERIFIER_MODEL` to use a different compatible NLI model.
 
 ---
 
@@ -451,6 +473,29 @@ Run linting:
 ```bash
 uv run ruff check .
 ```
+
+### RAG Evaluation
+
+With Qdrant running and the required model/API configuration set, run a repeatable benchmark using a seeded sample of MedQuAD questions plus three out-of-domain questions:
+
+```bash
+uv run python scripts/evaluate_rag.py --limit 20 --seed 42
+```
+
+The report is written to `data/evaluation/rag_report.json`. It includes retrieval hit rate and MRR at the configured retrieval K, token-level answer F1 against the MedQuAD reference answers, sentence citation coverage, abstention accuracy, and mean/p95 latency. This default benchmark is an in-corpus sanity check; the MedQuAD source documents are also present in the retrieval collection, so it should not be presented as a held-out test set.
+
+For a separately curated benchmark, provide a JSONL file with one question per line. Gold document IDs are optional but enable retrieval metrics; reference answers enable answer F1.
+
+```json
+{"question":"What are symptoms of diabetes?","reference_answer":"...","relevant_document_ids":["replace-with-document-id"],"should_abstain":false}
+{"question":"What is the capital of France?","should_abstain":true}
+```
+
+```bash
+uv run python scripts/evaluate_rag.py --dataset data/evaluation/benchmark.jsonl --output data/evaluation/custom_report.json
+```
+
+Token F1 and citation coverage are simple comparison metrics, not medical quality judgments. For reported project results, use a manually reviewed benchmark that is separate from any data used to design questions or tune guardrail thresholds.
 
 Both should pass before committing changes.
 
@@ -509,9 +554,9 @@ uv run ruff check . --fix
 
 The current version is an MVP focused on demonstrating the end-to-end RAG pipeline:
 - MedQuAD is currently the primary indexed corpus.
-- Retrieval is dense-only; hybrid BM25 + dense retrieval is not yet implemented.
-- Claim-level citation entailment is not fully verified.
-- PubMed ingestion is planned but not part of the current MVP.
+- The BM25 index is loaded into memory from Qdrant on the first query and refreshed when the API process restarts.
+- Citation entailment uses a general English NLI model and an initial probability threshold; it has not been calibrated on a medical claim verification dataset.
+- PubMed ingestion is manual and imports abstracts only; it does not track updates or retractions automatically.
 - Relevance thresholds were tuned experimentally.
 - The API uses a local development configuration.
 - Groq is currently the sole generation provider.
@@ -521,36 +566,30 @@ The current version is an MVP focused on demonstrating the end-to-end RAG pipeli
 ## Planned Improvements
 
 ```text
-MedQuAD + PubMed abstracts
+MedQuAD + manually selected PubMed abstracts
            │
            ▼
-Hybrid Dense + BM25 Retrieval
+Better semantic chunking
            │
            ▼
-Cross-Encoder Reranking
+Hybrid retrieval + grounded generation
            │
            ▼
-Grounded Generation
+Claim-level citation verification
            │
            ▼
-Claim-level Citation Verification
-           │
-           ▼
-RAGAS Evaluation
-           │
-           ▼
-Observability / Tracing
+RAGAS evaluation + production deployment
 ```
 
-- PubMed ingestion through NCBI E-utilities
-- Hybrid retrieval
 - Better semantic chunking
 - RAGAS evaluation
-- Claim-level citation verification
 - More robust medical-domain guardrails
 - Local Ollama fallback
 - Production deployment configuration
-- Observability and request tracing
+
+Hybrid BM25 + dense retrieval is implemented. It uses the existing Qdrant payloads, so existing collections do not need to be re-ingested. BM25 ranks are fused with dense ranks using reciprocal rank fusion, then the existing cross-encoder reranks the merged candidates.
+
+Claim-level citation verification is implemented with a local NLI model. It is a research safeguard, not a guarantee of medical correctness; its threshold should be evaluated against a labeled medical claim dataset.
 
 ---
 

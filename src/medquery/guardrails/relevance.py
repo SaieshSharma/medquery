@@ -21,9 +21,14 @@ class RelevanceGuardrail:
                 reason="No relevant documents were retrieved.",
             )
 
-        top_score = results[0].dense_score
+        dense_ranked_results = sorted(
+            results,
+            key=lambda result: result.dense_score,
+            reverse=True,
+        )
+        top_score = dense_ranked_results[0].dense_score
 
-        top_3_results = results[:3]
+        top_3_results = dense_ranked_results[:3]
 
         top_3_average = sum(
             result.dense_score

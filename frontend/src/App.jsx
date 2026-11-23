@@ -204,6 +204,17 @@ function App() {
           <span>•</span>
           <span>Grounded answers from medical sources</span>
         </footer>
+        <p className="data-notice">
+          PubMed records are indexed by NLM; inclusion does not imply NLM or
+          NIH endorsement. Abstracts may have publisher copyright restrictions.{" "}
+          <a
+            href="https://pubmed.ncbi.nlm.nih.gov/disclaimer/"
+            target="_blank"
+            rel="noreferrer"
+          >
+            PubMed disclaimer
+          </a>
+        </p>
       </div>
     </main>
   );
