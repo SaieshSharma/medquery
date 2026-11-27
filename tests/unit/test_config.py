@@ -7,3 +7,4 @@ def test_default_settings() -> None:
     assert settings.embedding_model
     assert settings.qdrant_url
     assert settings.qdrant_collection
+    assert settings.citation_verifier_enabled is False

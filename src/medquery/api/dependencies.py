@@ -35,12 +35,16 @@ def create_rag_pipeline() -> RAGPipeline:
         min_top3_average=0.25,
     )
 
+    citation_verifier = None
+    if settings.citation_verifier_enabled:
+        citation_verifier = CitationEntailmentVerifier(
+            settings.citation_verifier_model,
+        )
+
     return RAGPipeline(
         retriever=retriever,
         reranker=reranker,
         generator=generator,
         relevance_guardrail=relevance_guardrail,
-        citation_verifier=CitationEntailmentVerifier(
-            settings.citation_verifier_model,
-        ),
+        citation_verifier=citation_verifier,
     )

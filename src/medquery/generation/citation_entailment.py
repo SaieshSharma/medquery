@@ -5,7 +5,9 @@ from sentence_transformers import CrossEncoder
 
 from medquery.generation.citation import CitationValidator
 
-SENTENCE_PATTERN = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9])|\n+")
+SENTENCE_PATTERN = re.compile(
+    r"(?<=\])\s+(?=[A-Z0-9])|(?<=[.!?])\s+(?=[A-Z0-9])|\n+"
+)
 WORD_PATTERN = re.compile(r"\S+")
 ENTAILMENT_LABEL = 1
 
@@ -14,6 +16,7 @@ ENTAILMENT_LABEL = 1
 class EntailmentValidationResult:
     valid: bool
     unsupported_claims: list[str]
+    answer: str | None = None
 
 
 class CitationEntailmentVerifier:
@@ -66,7 +69,7 @@ class CitationEntailmentVerifier:
         evidence_by_citation: dict[int, str],
     ) -> EntailmentValidationResult:
         unsupported_claims: list[str] = []
-        claims: list[tuple[str, list[int]]] = []
+        claims: list[tuple[str, str, list[int]]] = []
 
         for sentence in SENTENCE_PATTERN.split(answer.strip()):
             citation_ids = [
@@ -79,39 +82,22 @@ class CitationEntailmentVerifier:
             claim = claim.lstrip("-*• ").strip()
             if not claim:
                 continue
-            if not citation_ids:
-                unsupported_claims.append(claim)
-                continue
-            claims.append((claim, citation_ids))
-
-        if unsupported_claims:
-            return EntailmentValidationResult(
-                valid=False,
-                unsupported_claims=unsupported_claims,
-            )
+            claims.append((sentence, claim, citation_ids))
 
         pairs: list[tuple[str, str]] = []
-        pair_claim_indexes: list[int] = []
+        pair_references: list[tuple[int, int]] = []
 
-        for claim_index, (claim, citation_ids) in enumerate(claims):
-            for citation_id in citation_ids:
-                evidence = evidence_by_citation.get(citation_id)
-                if evidence is None:
-                    continue
+        for claim_index, (_, claim, _) in enumerate(claims):
+            for citation_id, evidence in evidence_by_citation.items():
                 for evidence_chunk in self._split_evidence(evidence):
                     pairs.append((evidence_chunk, claim))
-                    pair_claim_indexes.append(claim_index)
-
-        if claims and not pairs:
-            return EntailmentValidationResult(
-                valid=False,
-                unsupported_claims=[claim for claim, _ in claims],
-            )
+                    pair_references.append((claim_index, citation_id))
 
         if not pairs:
             return EntailmentValidationResult(
                 valid=False,
-                unsupported_claims=["Answer did not contain a verifiable claim."],
+                unsupported_claims=[claim for _, claim, _ in claims]
+                or ["Answer did not contain a verifiable claim."],
             )
 
         probabilities = self._get_model().predict(
@@ -119,19 +105,42 @@ class CitationEntailmentVerifier:
             apply_softmax=True,
             show_progress_bar=False,
         )
-        supported_claim_indexes = {
-            pair_claim_indexes[index]
-            for index, scores in enumerate(probabilities)
-            if int(scores.argmax()) == ENTAILMENT_LABEL
-            and float(scores[ENTAILMENT_LABEL])
-            >= self.min_entailment_probability
-        }
+        supported_sources_by_claim: dict[int, set[int]] = {}
+        for index, scores in enumerate(probabilities):
+            if (
+                int(scores.argmax()) == ENTAILMENT_LABEL
+                and float(scores[ENTAILMENT_LABEL])
+                >= self.min_entailment_probability
+            ):
+                claim_index, citation_id = pair_references[index]
+                supported_sources_by_claim.setdefault(
+                    claim_index, set()
+                ).add(citation_id)
 
-        for claim_index, (claim, _) in enumerate(claims):
-            if claim_index not in supported_claim_indexes:
+        verified_sentences: list[str] = []
+        for claim_index, (sentence, claim, citation_ids) in enumerate(claims):
+            supported_ids = supported_sources_by_claim.get(claim_index, set())
+            if not supported_ids:
                 unsupported_claims.append(claim)
+                continue
 
+            cited_support = supported_ids.intersection(citation_ids)
+            verified_ids = sorted(cited_support or supported_ids)
+            clean_sentence = CitationValidator.CITATION_PATTERN.sub(
+                "", sentence
+            ).strip()
+            citations = " ".join(f"[{citation_id}]" for citation_id in verified_ids)
+            verified_sentences.append(f"{clean_sentence} {citations}")
+
+        if unsupported_claims:
+            return EntailmentValidationResult(
+                valid=False,
+                unsupported_claims=unsupported_claims,
+            )
+
+        verified_answer = " ".join(verified_sentences)
         return EntailmentValidationResult(
-            valid=not unsupported_claims,
-            unsupported_claims=unsupported_claims,
+            valid=True,
+            unsupported_claims=[],
+            answer=verified_answer,
         )

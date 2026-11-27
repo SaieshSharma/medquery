@@ -456,9 +456,9 @@ When a user submits a question:
    The LLM is not called.
 4. **Cross-encoder reranking:** If sufficient evidence is found, retrieved candidates are reranked using `cross-encoder/ms-marco-MiniLM-L-6-v2` for more precise ordering.
 5. **Generation:** Top retrieved passages are provided as context to the Groq LLM with instructions to answer strictly using the retrieved evidence.
-6. **Citation validation:** The generated answer is checked for valid citation IDs and each cited claim is compared with its source passage using a local natural language inference model. If a claim has no citation or the source does not entail it, the system abstains.
+6. **Citation validation:** The generated answer is checked for valid citation IDs. An optional local natural language inference (NLI) verifier can check claims against retrieved passages and correct citations when another retrieved passage supports the claim.
 
-The citation verifier uses `cross-encoder/nli-deberta-v3-small`. It downloads from Hugging Face on the first answer requiring verification, then is cached locally. Set `CITATION_VERIFIER_MODEL` to use a different compatible NLI model.
+The NLI verifier is disabled by default because the current general-purpose model caused false abstentions on answerable MedQuAD questions. To try it, set `CITATION_VERIFIER_ENABLED=true` in `.env`. The first use downloads the configured model from Hugging Face and caches it locally. Set `CITATION_VERIFIER_MODEL` to use a different compatible NLI model. Citation ID validation remains enabled either way.
 
 ---
 
@@ -555,7 +555,7 @@ uv run ruff check . --fix
 The current version is an MVP focused on demonstrating the end-to-end RAG pipeline:
 - MedQuAD is currently the primary indexed corpus.
 - The BM25 index is loaded into memory from Qdrant on the first query and refreshed when the API process restarts.
-- Citation entailment uses a general English NLI model and an initial probability threshold; it has not been calibrated on a medical claim verification dataset.
+- The optional citation entailment verifier uses a general English NLI model and has not been calibrated on medical claims; it is disabled by default after producing frequent false abstentions in the current sample evaluation.
 - PubMed ingestion is manual and imports abstracts only; it does not track updates or retractions automatically.
 - Relevance thresholds were tuned experimentally.
 - The API uses a local development configuration.
@@ -589,7 +589,7 @@ RAGAS evaluation + production deployment
 
 Hybrid BM25 + dense retrieval is implemented. It uses the existing Qdrant payloads, so existing collections do not need to be re-ingested. BM25 ranks are fused with dense ranks using reciprocal rank fusion, then the existing cross-encoder reranks the merged candidates.
 
-Claim-level citation verification is implemented with a local NLI model. It is a research safeguard, not a guarantee of medical correctness; its threshold should be evaluated against a labeled medical claim dataset.
+Optional claim-level citation verification is implemented with a local NLI model. It is a research safeguard, not a guarantee of medical correctness; it must be evaluated against a labeled medical claim dataset before being enabled.
 
 ---
 

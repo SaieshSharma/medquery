@@ -5,8 +5,8 @@ from medquery.generation.groq_generator import GroqGenerator
 from medquery.guardrails.relevance import RelevanceGuardrail
 from medquery.retrieval.reranker import Reranker
 from medquery.retrieval.retriever import Retriever
-from medquery.schemas.retrieval import RetrievalResult
 from medquery.schemas.response import RAGResponse
+from medquery.schemas.retrieval import RetrievalResult
 
 
 class RAGPipeline:
@@ -76,21 +76,6 @@ class RAGPipeline:
             context=context,
         )
 
-        citation_result = self.citation_validator.validate(
-            answer=answer,
-            sources=context.sources,
-        )
-
-        if not citation_result.valid:
-            return RAGResponse(
-                answer=(
-                    "I couldn't generate a reliably cited answer "
-                    "from the available medical sources."
-                ),
-                sources=[],
-                status="abstained",
-            )
-
         if self.citation_verifier is not None:
             evidence_by_citation = {
                 citation_id: result.text
@@ -110,6 +95,22 @@ class RAGPipeline:
                     sources=[],
                     status="abstained",
                 )
+            answer = entailment_result.answer or answer
+
+        citation_result = self.citation_validator.validate(
+            answer=answer,
+            sources=context.sources,
+        )
+
+        if not citation_result.valid:
+            return RAGResponse(
+                answer=(
+                    "I couldn't generate a reliably cited answer "
+                    "from the available medical sources."
+                ),
+                sources=[],
+                status="abstained",
+            )
         
         return RAGResponse(
             answer=answer,

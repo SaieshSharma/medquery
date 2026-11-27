@@ -12,6 +12,7 @@ class Settings(BaseSettings):
 
     reranker_model: str = "cross-encoder/ms-marco-MiniLM-L-6-v2" 
     citation_verifier_model: str = "cross-encoder/nli-deberta-v3-small"
+    citation_verifier_enabled: bool = False
 
     qdrant_url: str = "http://localhost:6333"
     qdrant_collection: str = "medquery"
